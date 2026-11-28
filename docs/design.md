@@ -418,7 +418,7 @@ fn main() {
 | 两者 | 新增插件 crate：`Capabilities`、选项声明（名字 → 字段）、状态映射 | §4.3 |
 | rui-nlp | 一次因子分解期间也能响应中断 / 时间上限 | 现在只在迭代之间检查 |
 | rui-bo | `Optimizer` 增加"登记一个别处正在评估的点"的方法 | 现在挂起点只能由 `ask` 产生；`AskTell::mark_pending` 与 Optuna 多 worker 需要 |
-| NLP 仓库 | `ampl-nlp-runner` 的 `nl.rs`、`eval.rs` 迁到 Models；runner 改为依赖 Models 的 crate | §0 第 5 点。Models 一侧已完成，与原代码逐位一致（§10）。runner 一侧待做：删掉两份副本，依赖 `rui-nl` + `rui-expr`，在它的 `NlpProblem` 适配器里自己处理最大化（目标、梯度乘 −1，Hessian 的 `obj_factor` 乘 −1——与原代码逐位相同）、起点取 `start.unwrap_or(0.0)`。前提是 Models 已推送，runner 才能以 git 依赖引用它 |
+| NLP 仓库 | `ampl-nlp-runner` 的 `nl.rs`、`eval.rs` 迁到 Models；runner 改为依赖 Models 的 crate（已完成） | §0 第 5 点。Models 一侧与原代码逐位一致（§10）。runner 一侧 2026-11-23 合并：删掉了两份副本，改以 git 依赖引用本仓库标签 `v0.0.0` 上的 `rui-api`、`rui-nl`、`rui-expr`（三者须同一标签）。最大化（目标、梯度乘 −1，Hessian 的 `obj_factor` 乘 −1）与缺省起点（`start.unwrap_or(0.0)`）由 runner 的 `NlpProblem` 适配器处理。在 Mittelmann 的 47 个文件上，求值结果与 rui-nlp 的求解结果都与切换前相同（Ipopt 只比了其中一部分文件，§10）。今后读取器与求值器只在本仓库修改 |
 
 以后会用到、但不挡第 1 版的：rui-nlp 的热启动（`.nl` 的 `x` / `d` 段、参数化重解）、L-BFGS（只有一阶导数的问题）。
 
@@ -439,7 +439,7 @@ fn main() {
 1. **开闭源边界。** ~~求解器是否保持闭源、以二进制分发，Models 开源？~~ **已确认（2026-11-19）：是。**
    仍待定：Models 用什么许可证（Apache-2.0 / MIT），二进制的分发条款是什么。在此之前 workspace 设了 `publish = false`，仓库里没有 LICENSE 文件。
 2. ~~是否同意公开 `.nl` 读取器和自动微分求值器？~~ **已同意（2026-11-19），已迁入**：`rui-expr`（求值器）、`rui-nl`（读取器）。
-   私有 runner 改为依赖它们是 NLP 仓库里的后续一步（§7）。
+   私有 runner 已改为依赖它们，不再留副本（2026-11-23，§7）。
 3. **"Optmodel" 的含义。** 我按 SAS `PROC OPTMODEL` 理解，并把"建模"落在 Python API 上。如果你要的是一门独立的文本建模语言，那是另一个量级的项目，需要单独设计。
 4. **名字。** 可执行文件与 Python 包名暂定 `rui`（AMPL 的选项变量随之为 `rui_options`）。PyPI 上是否可用尚未查。
 5. **先做哪个入口。** 我的建议是 M1（`.nl` 驱动）先于 M2：代码量最小，覆盖面最大，而且它的验收标准（与 Ipopt 逐项对比）你已经有现成的工具。
@@ -454,6 +454,7 @@ fn main() {
 | 可选的私有 git 依赖会让公开仓库无法构建 | 本机实验（cargo 1.100.0）：可选 git 依赖指向够不着的仓库，feature 关闭；没有锁文件时构建失败；先在够得着时生成 `Cargo.lock`，再移走仓库并清掉缓存，`cargo build --locked` 仍然失败 |
 | M0 的代码按本文 §4 工作 | rustc / cargo 1.100.0（`x86_64-pc-windows-gnu`）：`cargo test --workspace` 70 个测试全部通过（调试与 release 构建、`--offline` 各一次）；`cargo clippy --workspace --all-targets -- -D warnings` 无告警；`cargo fmt --check` 通过；`RUSTDOCFLAGS=-D warnings cargo doc --workspace --no-deps` 通过；`Cargo.lock` 里只有五个 workspace crate，没有外部依赖；`cargo run -p rui-ref --example quickstart` 的输出见 §4.4 |
 | 迁入的 `.nl` 读取器与求值器与私有原代码逐位一致 | 一个临时比较程序（不在任何仓库里）同时链接私有的 `ampl-nlp-runner` 与公开的 `rui-nl` + `rui-expr`，读 Mittelmann 的 47 个 `.nl` 文件：变量与约束的界、起点、Jacobian 与 Hessian 结构、规模统计完全相同；在三个点（起点投影到界内、两个扰动）上目标、梯度、约束、Jacobian、Lagrange Hessian 的每个值 `to_bits()` 相同（最大化的 4 题按 σ 换算后比较）。47 题全部一致，release 构建 |
+| 私有 runner 改用本仓库的 crate 后，47 个基准文件上的结果不变 | 在私有 NLP 仓库的代码上核实，记录在该仓库的变更记录里，从本仓库无法复查。① 一个临时比较程序（不在任何仓库里）把 runner 原来的 `nl.rs` + `eval.rs` 与它新的 `NlpProblem` 适配器编译在一起：每题 8 个点（起点、投影到界内的起点、3 个扰动，以及全 −7.5、全 0、全 1e200 三个用来引出求值错误的点），目标、梯度、约束、Jacobian、Lagrange Hessian 的每个值 `to_bits()` 相同，出错的点、各回调的出错次数与报错文字也相同。② 新旧 runner 同时运行，rui-nlp 与 Ipopt 各一组（Ipopt 只用其中一部分文件）：每题的结果记录除计时与内存外相同，日志除计时相关的行与 rui-nlp 日志里打印的版本号外相同（NLP 仓库 workspace 共用的版本号升了一个补丁号，求解器代码没有改）。两项比较都在合并前的最终代码上重做过。基准以外的输入有两处已知差别：构建求值器（`ExprProblem::new`）时的报错文字变了，例如常数子表达式不是有限数时；`J` 段漏列表达式里的变量时，原来报错，现在接受（Jacobian 结构取线性变量与表达式变量之并，见本仓库 `CHANGELOG.md` 的 0.0.0） |
 | 分类在真实模型上合理 | 同一批文件经 `Signature` 的类别：`qcqp*` 9 题与 `cont5_2_2/3/4_l`、`ex4_2_*`、`marine`、`nql180`、`optmass`、`pinene`、`qssp180`、`camshape` 共 20 题为 QCQP，`bearing_400`、`cont5_2_1_l` 为 QP，其余 25 题为 NLP；4 题的起点在界外（§5.1） |
 | Pyomo 通用 ASL 插件：`options.solver` 是可执行文件名且不传给求解器；命令行 `[可执行文件, 问题文件, '-AMPL']` 加 `key=value`；环境变量 `<solver>_options`；只接受 `.nl`，读回 `.sol`；用 `-v`（超时 5 秒）取版本并据此判断是否可用 | [Pyomo `ASL.py` 源码](https://pyomo.readthedocs.io/en/latest/_modules/pyomo/solvers/plugins/solvers/ASL.html) |
 | Pyomo NL writer：只写文本格式（`g3`）；`export_defined_variables` 默认开、写 `V` 段；写 `S`、`x`、`d`、`r`（类型 0–5）、`b`、`k`、`J`、`G`、`F` 段；可写多个目标 | [Pyomo `nl_writer.py` 源码](https://pyomo.readthedocs.io/en/latest/_modules/pyomo/repn/plugins/nl_writer.html) |
